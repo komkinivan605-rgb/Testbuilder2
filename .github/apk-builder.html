@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HTML → APK: генератор build.yml</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef3f0;--card:#fff;--ink:#14241c;--line:#bfd0c6;--go:#137a4b;--code:#10221a;--codeink:#d8f3e3}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1a15;--card:#17261f;--ink:#e3efe8;--line:#34493d;--go:#2a9d66;--code:#08120d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:20px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:16px 0}
+h1{font-size:1.6rem;margin:0}h2{font-size:1.1rem;margin:0 0 8px}
+label{display:block;margin:10px 0 4px}
+input,textarea{width:100%;padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+textarea{font:13px monospace;min-height:120px}
+#yml{min-height:360px;background:var(--code);color:var(--codeink);white-space:pre}
+button{margin:10px 8px 0 0;padding:10px 16px;border:0;border-radius:6px;background:var(--go);color:#fff;font:inherit;cursor:pointer}
+button:disabled{opacity:.5}
+#info,#status{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<main>
+<h1>Из HTML в APK</h1>
+<p>Загрузите HTML, получите <b>build.yml</b> и соберите APK на GitHub.</p>
+
+<section>
+<h2>1. Ваш HTML файл</h2>
+<input type="file" id="file" accept=".html,.htm">
+<label for="name">Название приложения</label><input id="name" value="My App">
+<label for="pkg">ID пакета (латиницей)</label><input id="pkg" value="com.example.myapp">
+<button id="make">Создать build.yml</button>
+<div id="info"></div>
+</section>
+
+<section>
+<h2>2. build.yml</h2>
+<textarea id="yml" spellcheck="false" aria-label="build.yml"></textarea>
+<button id="copy">Скопировать</button><button id="save">Скачать build.yml</button>
+<p>В репозитории положите этот HTML и все его картинки, скрипты и стили в корень, а build.yml в папку <b>.github/workflows/</b>. Затем откройте Actions → Build APK → Run workflow. Готовый APK будет внизу страницы запуска, в разделе Artifacts.</p>
+</section>
+
+<section>
+<h2>3. Ошибка сборки</h2>
+<textarea id="err" placeholder="Вставьте сюда лог ошибки из GitHub Actions" aria-label="Лог ошибки"></textarea>
+<label for="key">API-ключ Anthropic (необязательно, запросы платные)</label>
+<input id="key" type="password" placeholder="sk-ant-...">
+<button id="fix">Исправить код</button><button id="ask">Скопировать запрос для чата</button>
+<div id="status"></div>
+<p>С ключом код исправляется прямо здесь. Без ключа исправляются только частые ошибки, а для остальных скопируйте запрос и вставьте его в чат с Claude. Ключ нигде не сохраняется и отправляется только в Anthropic.</p>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let html = '', fileName = 'index.html';
+
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  fileName = f.name;
+  html = await f.text();
+  const t = new DOMParser().parseFromString(html, 'text/html').title;
+  if (t) $('name').value = t;
+  make();
+};
+
+const TEMPLATE = String.raw`name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.9'
+      - name: Create Android project
+        run: |
+__SCRIPT__
+      - name: Build APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v6
+        with:
+          name: app-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+`;
+
+const SCRIPT = String.raw`SRC="./__FILE__"
+[ -f "$SRC" ] || SRC=$(find . -name "__FILE__" | head -n 1)
+[ -n "$SRC" ] || { echo "HTML file __FILE__ not found"; exit 1; }
+mkdir -p /tmp/web
+rsync -a --exclude .git --exclude .github "$(dirname "$SRC")/" /tmp/web/
+cp "$SRC" /tmp/web/index.html
+mkdir -p android/app/src/main/java/app android/app/src/main/assets
+cp -r /tmp/web/. android/app/src/main/assets/
+cat > android/settings.gradle <<'EOF'
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+include ':app'
+EOF
+cat > android/build.gradle <<'EOF'
+plugins { id 'com.android.application' version '8.7.3' apply false }
+EOF
+cat > android/app/build.gradle <<'EOF'
+plugins { id 'com.android.application' }
+android {
+  namespace 'app'
+  compileSdk 34
+  defaultConfig {
+    applicationId '__PKG__'
+    minSdk 24
+    targetSdk 34
+    versionCode 1
+    versionName '1.0'
+  }
+}
+EOF
+cat > android/app/src/main/AndroidManifest.xml <<'EOF'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+__PERMS__
+  <application android:label="__APP__" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+    <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
+EOF
+cat > android/app/src/main/java/app/MainActivity.java <<'EOF'
+package app;
+import android.app.Activity;
+import android.os.Bundle;
+import android.webkit.*;
+public class MainActivity extends Activity {
+  private WebView web;
+  @Override protected void onCreate(Bundle state) {
+    super.onCreate(state);
+__REQUEST__
+    web = new WebView(this);
+    WebSettings s = web.getSettings();
+    s.setJavaScriptEnabled(true);
+    s.setDomStorageEnabled(true);
+    s.setAllowFileAccess(true);
+    web.setWebViewClient(new WebViewClient());
+    web.setWebChromeClient(new WebChromeClient() {
+      @Override public void onPermissionRequest(PermissionRequest r) { r.grant(r.getResources()); }
+      @Override public void onGeolocationPermissionsShowPrompt(String o, GeolocationPermissions.Callback c) { c.invoke(o, true, false); }
+    });
+    setContentView(web);
+    web.loadUrl("file:///android_asset/index.html");
+  }
+  @Override public void onBackPressed() {
+    if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+  }
+}
+EOF`;
+
+function make() {
+  const pkg = $('pkg').value.trim();
+  if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(pkg)) { $('info').textContent = 'ID пакета должен выглядеть так: com.example.myapp'; return; }
+  const app = $('name').value.replace(/[<>&"'\\@?$`]/g, '').trim() || 'My App';
+  const file = fileName.replace(/["'`$\\*?\[\]]/g, '');
+  const perms = ['INTERNET'], ask = [], notes = [];
+  if (/getUserMedia/.test(html)) { ask.push('CAMERA', 'RECORD_AUDIO'); notes.push('камера и микрофон'); }
+  if (/geolocation/.test(html)) { ask.push('ACCESS_FINE_LOCATION'); notes.push('геолокация'); }
+  const request = ask.length ? '    requestPermissions(new String[]{' + ask.map(p => '"android.permission.' + p + '"').join(', ') + '}, 1);' : '';
+  const values = { FILE: file, PKG: pkg, APP: app, REQUEST: request,
+    PERMS: perms.concat(ask).map(p => '  <uses-permission android:name="android.permission.' + p + '"/>').join('\n') };
+  const script = SCRIPT.replace(/__(FILE|PKG|APP|PERMS|REQUEST)__/g, (m, k) => values[k])
+    .split('\n').map(l => l ? '          ' + l : l).join('\n');
+  $('yml').value = TEMPLATE.replace('__SCRIPT__', () => script);
+  const local = [...html.matchAll(/(?:src|href)=["'](?!https?:|data:|#|\/\/|mailto:)([^"']+\.\w+)["']/g)].map(m => m[1]);
+  $('info').textContent = 'Готово.' +
+    (local.length ? '\nНе забудьте загрузить в репозиторий: ' + [...new Set(local)].join(', ') : '') +
+    (notes.length ? '\nДобавлены разрешения: ' + notes.join(', ') : '') +
+    (/type=["']file["']/.test(html) ? '\nВнимание: выбор файлов внутри приложения пока не поддерживается.' : '');
+}
+
+const prompt_ = () => 'Сборка APK на GitHub Actions упала. Исправь build.yml и верни ТОЛЬКО полный исправленный YAML без пояснений и без markdown.\n\n--- build.yml ---\n' +
+  $('yml').value + '\n--- лог ошибки (конец) ---\n' + $('err').value.slice(-12000);
+
+function quickFix() {
+  const e = $('err').value;
+  let y = $('yml').value;
+  const done = [];
+  if (/OutOfMemoryError|Java heap space|Metaspace/i.test(e) && !y.includes('org.gradle.jvmargs')) {
+    y = y.replace('run: gradle assembleDebug', 'run: gradle assembleDebug -Dorg.gradle.jvmargs=-Xmx4g'); done.push('увеличил память');
+  }
+  if (/licen[cs]es? .*not.*accepted|failed to find (platform|build tools)|SDK location not found/i.test(e) && !y.includes('sdkmanager')) {
+    y = y.replace('      - name: Build APK', '      - name: Install Android SDK\n        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"\n      - name: Build APK'); done.push('добавил установку SDK');
+  }
+  $('yml').value = y;
+  return done;
+}
+
+$('fix').onclick = async () => {
+  const say = t => $('status').textContent = t;
+  if (!$('yml').value || !$('err').value.trim()) return say('Сначала создайте build.yml и вставьте лог ошибки.');
+  const key = $('key').value.trim();
+  if (!key) {
+    const d = quickFix();
+    return say(d.length ? 'Исправил: ' + d.join(', ') + '. Замените build.yml на GitHub.' : 'Эту ошибку без ключа исправить не могу. Нажмите «Скопировать запрос для чата».');
+  }
+  $('fix').disabled = true; say('Исправляю...');
+  try {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 8000, messages: [{ role: 'user', content: prompt_() }] })
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error?.message || r.status);
+    if (data.stop_reason === 'max_tokens') throw new Error('ответ обрезан, код не изменён');
+    const text = data.content.map(c => c.text || '').join('').replace(/^\s*```\w*\n|\n```\s*$/g, '');
+    if (!text.includes('jobs:')) throw new Error('в ответе нет YAML, код не изменён');
+    $('yml').value = text;
+    say('Код исправлен. Замените build.yml на GitHub и запустите сборку снова.');
+  } catch (x) { say('Не получилось: ' + x.message); }
+  $('fix').disabled = false;
+};
+
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); $('status').textContent = 'Скопировано.'; }
+  catch { $('status').textContent = 'Не удалось скопировать. Выделите текст вручную.'; }
+}
+$('make').onclick = make;
+$('copy').onclick = () => copy($('yml').value);
+$('ask').onclick = () => copy(prompt_());
+$('save').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([$('yml').value]));
+  a.download = 'build.yml';
+  a.click();
+};
+</script>
+</body>
+</html>
