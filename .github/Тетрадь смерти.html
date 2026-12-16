@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Тетрадь смерти</title>
+<meta name="claude:search" content="Чистая страница-тетрадь для записей с клавиатуры: листание страниц, белый и чёрный фон, полный экран, вход по нику и паролю для синхронизации, хранение файлов и HTML до 10 МБ.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--pg:#fff;--ink:#14141a;--bar:#000c;--fg:#fff;box-sizing:border-box}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bar:#000d}}
+:root.dark{--pg:#0a0a0a;--ink:#f2f2f2}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--pg);color:var(--fg);font-family:'Caveat','Comic Sans MS',cursive;font-size:20px}
+body{display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
+#ta{flex:1;min-height:0;width:100%;box-sizing:border-box;resize:none;border:0;outline:0;background:var(--pg);color:var(--ink);font:500 34px/1.35 'Caveat','Comic Sans MS',cursive;padding:5vh 6vw 4vh}
+#bar{background:var(--bar);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));display:flex;gap:6px;align-items:center;flex-wrap:wrap}#bar .sp{flex:1}
+button{font:inherit;color:var(--fg);background:#333;border:2px solid #666;border-radius:8px;padding:2px 10px;cursor:pointer;min-height:36px}button.on{background:#7a1020;border-color:#fff}
+#st{position:fixed;right:8px;top:calc(6px + env(safe-area-inset-top,0px));background:var(--bar);padding:2px 10px;border-radius:12px;z-index:10;font-size:16px}
+#fp{position:fixed;right:8px;bottom:64px;width:min(380px,92vw);max-height:60vh;overflow:auto;background:#000e;border:2px solid #666;border-radius:12px;padding:10px;z-index:20;display:none;color:#fff}#fp.on{display:block}
+.fr{display:flex;gap:6px;align-items:center;border-bottom:1px solid #444;padding:4px 0}.fr span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+input[type=text],input[type=password]{font:inherit;width:100%;box-sizing:border-box;background:#111;color:#fff;border:2px solid #666;border-radius:8px;padding:6px;margin:4px 0}
+#lg{position:fixed;inset:0;background:#000d;z-index:50;display:flex;align-items:center;justify-content:center;color:#fff}
+#lg>div{width:min(360px,90vw);text-align:center}#lg h1{font-size:44px;margin:0 0 8px}#ms{color:#ff8a8a;min-height:26px}
+</style></head><body>
+<textarea id="ta" maxlength="90000" placeholder="Пишите здесь…" spellcheck="false"></textarea>
+<div id="st">гость · не сохраняется</div>
+<div id="fp"><b>Файлы</b> <label><button onclick="this.nextElementSibling.click()">＋ Загрузить</button><input type="file" id="fu" hidden></label><div id="fl"></div><div id="fm"></div></div>
+<div id="bar"><button id="kb">⌨ Писать</button><button id="bg">◐ Фон</button><button id="fb">📎 Файлы</button><button id="fs">⛶ Экран</button>
+<span class="sp"></span><button id="pv">←</button><span id="pn">1</span><button id="nx">→</button></div>
+<div id="lg"><div><h1>Тетрадь</h1><div>Войдите, чтобы записи и файлы синхронизировались. Если такого ника нет, аккаунт создастся сам.</div>
+<input type="text" id="nk" placeholder="Ник" autocomplete="username"><input type="password" id="pw" placeholder="Пароль (от 4 символов)" autocomplete="current-password"><div id="ms"></div>
+<button id="li">Войти</button> <button id="gu">Без входа</button></div></div>
+<script>
+const $=s=>document.querySelector(s),ta=$('#ta'),R=document.documentElement;
+let page=0,user=null,db=null,assets=null,dl=null,pages=new Map(),tm,pend=false;
+if(window.claude&&claude.use){claude.use('db').then(x=>db=x).catch(()=>{});claude.use('assets').then(x=>assets=x).catch(()=>{});claude.use('downloads').then(x=>dl=x).catch(()=>{})}
+const st=t=>$('#st').textContent=t,path=n=>`nb/${user.id}/pages/p${n}`;
+async function save(n){pend=false;if(!user||!db)return;try{await db.doc(path(n)).set({txt:pages.get(n)||'',t:Date.now()});st('☁ '+user.nick+' · сохранено')}catch(e){st('ошибка сохранения')}}
+ta.oninput=()=>{pages.set(page,ta.value);if(!user||!db)return;pend=true;st('сохранение…');clearTimeout(tm);const n=page;tm=setTimeout(()=>save(n),900)};
+async function go(n){if(n<0)return;pages.set(page,ta.value);if(pend){clearTimeout(tm);await save(page)}page=n;$('#pn').textContent=n+1;
+if(pages.has(n)){ta.value=pages.get(n);return}ta.value='';
+if(user&&db){try{const s=await db.doc(path(n)).get();if(page==n&&s.exists&&!ta.value){const v=s.data().txt||'';pages.set(n,v);ta.value=v}}catch(e){}}}
+$('#pv').onclick=()=>go(page-1);$('#nx').onclick=()=>go(page+1);
+$('#kb').onclick=()=>ta.focus();$('#bg').onclick=()=>R.classList.toggle('dark');
+$('#fs').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else(R.requestFullscreen?.()||Promise.reject()).catch(()=>st('Полный экран здесь запрещён браузером (F11)'))};
+document.onfullscreenchange=()=>$('#fs').classList.toggle('on',!!document.fullscreenElement);
+document.onvisibilitychange=()=>{if(!document.hidden&&user&&db&&!pend){pages.delete(page);const n=page;db.doc(path(n)).get().then(s=>{if(page==n&&s.exists&&!pend){const v=s.data().txt||'';pages.set(n,v);ta.value=v}}).catch(()=>{})}};
+const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+const hex=s=>[...new TextEncoder().encode(s.toLowerCase())].map(x=>x.toString(16).padStart(2,'0')).join('');
+const msg=t=>$('#ms').textContent=t;
+$('#li').onclick=async()=>{const nick=$('#nk').value.trim(),pw=$('#pw').value;if(!nick||pw.length<4)return msg('Нужны ник и пароль от 4 символов');if(!db)return msg('Синхронизация здесь недоступна (нужно открыть через claude.ai)');
+const id='u'+hex(nick);try{const ref=db.doc('nb/'+id),s=await ref.get();if(s.exists){const d=s.data();if(await sha(d.salt+pw)!==d.hash)return msg('Неверный пароль')}else{const salt=crypto.randomUUID();await ref.set({salt,hash:await sha(salt+pw),nick,t:Date.now()})}
+user={id,nick};try{localStorage.setItem('dnick',nick)}catch(e){}$('#lg').style.display='none';st('☁ '+nick);pages.clear();page=-1;ta.value='';go(0);files()}catch(e){msg('Ошибка: '+(e.message||e.code))}};
+$('#gu').onclick=()=>$('#lg').style.display='none';
+$('#pw').onkeydown=e=>{if(e.key=='Enter')$('#li').click()};try{$('#nk').value=localStorage.getItem('dnick')||''}catch(e){}
+$('#fb').onclick=()=>{$('#fp').classList.toggle('on');files()};
+const fm=t=>$('#fm').textContent=t,fsz=n=>n>1e6?(n/1e6).toFixed(1)+' МБ':Math.ceil(n/1e3)+' КБ';
+async function files(){const L=$('#fl');L.textContent='';if(!user||!db){fm('Войдите по нику, чтобы хранить файлы');return}fm('');
+try{const q=await db.collection(`nb/${user.id}/files`).get();if(!q.docs.length)fm('Пока пусто');q.docs.forEach(d=>{const f=d.data(),r=document.createElement('div');r.className='fr';const s=document.createElement('span');s.textContent=f.name+' · '+fsz(f.size);
+const b=document.createElement('button');b.textContent='⬇';b.onclick=async()=>{if(!dl)return fm('Скачивание недоступно');try{let u8;if(f.n){const P=[];for(let i=0;i<f.n;i++){const c=await db.doc(`nb/${user.id}/files/${f.id}/chunks/c${i}`).get();P.push(Uint8Array.from(atob(c.data().d),x=>x.charCodeAt(0)))}u8=new Uint8Array(await new Blob(P).arrayBuffer());if(f.gz)u8=new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())}else{const x=await fetch('/_blob/'+f.aid);u8=new Uint8Array(await x.arrayBuffer())}await dl.save({filename:f.name,data:u8})}catch(e){fm(e.message||e.code)}};
+const x=document.createElement('button');x.textContent='🗑';x.onclick=async()=>{try{if(f.aid)await assets.delete(f.aid);for(let i=0;i<(f.n||0);i++)await db.doc(`nb/${user.id}/files/${f.id}/chunks/c${i}`).delete();await db.doc(`nb/${user.id}/files/${f.id||f.aid}`).delete();files()}catch(e){fm(e.message||e.code)}};r.append(s,b,x);L.appendChild(r)})}catch(e){fm('Ошибка: '+(e.message||e.code))}}
+$('#fu').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(!user||!db)return fm('Сначала войдите');fm('Загрузка…');
+const chunked=async()=>{if(f.size>10485760)throw{message:'Максимальный размер файла — 10 МБ'};let buf=new Uint8Array(await f.arrayBuffer()),gz=false;try{if(window.CompressionStream){const z=await new Response(new Blob([buf]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();if(z.byteLength<buf.length){buf=new Uint8Array(z);gz=true}}}catch(e){}
+const id='b'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),CH=140000,n=Math.ceil(buf.length/CH);
+for(let i=0;i<n;i++){fm(`Загрузка ${i+1}/${n}…`);const p=buf.subarray(i*CH,(i+1)*CH);let s='';for(let j=0;j<p.length;j+=8192)s+=String.fromCharCode.apply(null,p.subarray(j,j+8192));await db.doc(`nb/${user.id}/files/${id}/chunks/c${i}`).set({d:btoa(s)})}
+await db.doc(`nb/${user.id}/files/${id}`).set({id,name:f.name,size:f.size,n,gz,t:Date.now()})};
+try{if(/\.html?$/i.test(f.name)||!assets){await chunked();return files()}let r;try{r=await assets.upload(f)}catch(e1){await chunked();return files()}
+await db.doc(`nb/${user.id}/files/${r.id}`).set({id:r.id,name:f.name,size:f.size,aid:r.id,t:Date.now()});files()}catch(er){fm(er.message||er.code)}};
+</script></body></html>
