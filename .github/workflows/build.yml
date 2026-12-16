@@ -19,9 +19,9 @@ jobs:
           gradle-version: '8.9'
       - name: Create Android project
         run: |
-          SRC="./index.html"
-          [ -f "$SRC" ] || SRC=$(find . -name "index.html" | head -n 1)
-          [ -n "$SRC" ] || { echo "HTML file index.html not found"; exit 1; }
+          SRC="./apk-builder.html"
+          [ -f "$SRC" ] || SRC=$(find . -name "apk-builder.html" | head -n 1)
+          [ -n "$SRC" ] || { echo "HTML file apk-builder.html not found"; exit 1; }
           mkdir -p /tmp/web
           rsync -a --exclude .git --exclude .github "$(dirname "$SRC")/" /tmp/web/
           cp "$SRC" /tmp/web/index.html
@@ -52,7 +52,10 @@ jobs:
           cat > android/app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
-            <application android:label="My App" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <uses-permission android:name="android.permission.CAMERA"/>
+            <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+            <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+            <application android:label="HTML → APK: генератор build.yml" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
@@ -71,7 +74,7 @@ jobs:
             private WebView web;
             @Override protected void onCreate(Bundle state) {
               super.onCreate(state);
-
+              requestPermissions(new String[]{"android.permission.CAMERA", "android.permission.RECORD_AUDIO", "android.permission.ACCESS_FINE_LOCATION"}, 1);
               web = new WebView(this);
               WebSettings s = web.getSettings();
               s.setJavaScriptEnabled(true);
